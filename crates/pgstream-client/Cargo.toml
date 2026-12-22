@@ -1,0 +1,24 @@
+[package]
+name = "pgstream-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Async Rust client library (PgStreamApp, #[listen], Producer, Consumer) for pgstream"
+
+[dependencies]
+bytes.workspace = true
+pgstream-macros.workspace = true
+pgstream-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+pgstream-server.workspace = true

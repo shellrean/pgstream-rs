@@ -1,0 +1,33 @@
+[package]
+name = "pgstream-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Kafka-inspired TCP message broker backed by PostgreSQL"
+
+[lib]
+name = "pgstream_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pgstream-server"
+path = "src/main.rs"
+
+[dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+clap.workspace = true
+pgstream-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

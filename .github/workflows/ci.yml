@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: Test (Workspace + Live PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pgstream_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d pgstream_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run workspace unit, macro, TCP, and PostgreSQL integration tests
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/pgstream_test
+        run: cargo test --workspace --all-targets
+
+      - name: Run doc tests
+        run: cargo test --workspace --doc
+
+  package:
+    name: Package Dry-Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Verify crate package file lists
+        run: |
+          for pkg in pgstream-protocol pgstream-macros pgstream-server pgstream-client; do
+            echo "=== $pkg ==="
+            files=$(cargo package --list --allow-dirty -p "$pkg")
+            echo "$files"
+            echo "$files" | grep -qx "README.md" || { echo "Missing README.md in $pkg"; exit 1; }
+            echo "$files" | grep -qx "LICENSE-MIT" || { echo "Missing LICENSE-MIT in $pkg"; exit 1; }
+            echo "$files" | grep -qx "LICENSE-APACHE" || { echo "Missing LICENSE-APACHE in $pkg"; exit 1; }
+          done
+          cargo package --list --allow-dirty -p pgstream-server | grep -qx "migrations/0001_init.sql" \
+            || { echo "Missing migrations/0001_init.sql in pgstream-server"; exit 1; }
