@@ -1,3 +1,100 @@
+//! Kafka-inspired TCP message broker backed by PostgreSQL.
+//!
+//! `pgstream-server` can be run as a standalone broker binary (`pgstream-server`)
+//! or embedded directly inside any Rust application or test suite via
+//! [`PgStreamServer`].
+//!
+//! # Architecture
+//!
+//! - **Per-topic monotonic offsets (`FOR UPDATE`)**: Each publish transaction locks
+//!   only the target row in `pgstream_topics` (`SELECT next_offset ... FOR UPDATE`),
+//!   producing strictly monotonic, gap-free, commit-ordered offsets per topic while
+//!   allowing publishes to different topics to proceed concurrently.
+//! - **Batched `UNNEST` writes**: Multi-message publishes are inserted in bounded
+//!   chunks via PostgreSQL `UNNEST` arrays inside a single transaction.
+//! - **Real-time long-polling (`LISTEN`/`NOTIFY`)**: Publishers issue transactional
+//!   `pg_notify` on [`PG_NOTIFY_CHANNEL`] (`pgstream_events`). Each broker node runs
+//!   a reconnecting `PgListener` (with capped exponential backoff) that fans out
+//!   wakeups through its local [`TopicNotifier`]. Deleted topics also notify waiters
+//!   so long-polling fetches fail immediately with `TopicNotFound`.
+//! - **Horizontal scaling**: Broker nodes are stateless; multiple `pgstream-server`
+//!   instances can share one PostgreSQL database behind any TCP load balancer.
+//! - **Retention & graceful shutdown**: A background retention task periodically
+//!   deletes expired messages per topic `retention_ms` and prunes idle notifier
+//!   channels. On shutdown, the accept loop closes and active connections drain
+//!   in-flight requests before flushing and closing sockets.
+//!
+//! # Embedding with PostgreSQL
+//!
+//! ```rust,no_run
+//! use std::time::Duration;
+//! use pgstream_server::{PgStreamServer, PostgresStorage, ServerConfig};
+//! use tokio::sync::watch;
+//!
+//! # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+//! let storage = PostgresStorage::connect(
+//!     "postgres://pgstream:pgstream@localhost:5432/pgstream",
+//!     20,
+//! )
+//! .await?;
+//!
+//! let config = ServerConfig {
+//!     listen_addr: "0.0.0.0:9092".to_string(),
+//!     retention_interval: Duration::from_secs(30),
+//!     ..ServerConfig::default()
+//! };
+//!
+//! let (shutdown_tx, shutdown_rx) = watch::channel(false);
+//! tokio::spawn(async move {
+//!     let _ = tokio::signal::ctrl_c().await;
+//!     let _ = shutdown_tx.send(true);
+//! });
+//!
+//! // Runs embedded migrations, starts LISTEN/NOTIFY, and serves TCP traffic.
+//! PgStreamServer::serve_postgres(storage, config, true, shutdown_rx).await?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Embedding with `MemoryStorage` for Tests
+//!
+//! [`MemoryStorage`] implements the exact same [`Storage`] contract (offsets,
+//! consumer groups, and retention semantics) in memory without needing PostgreSQL:
+//!
+//! ```rust,no_run
+//! use pgstream_server::{MemoryStorage, PgStreamServer, ServerConfig};
+//!
+//! # async fn test_server() -> Result<(), Box<dyn std::error::Error>> {
+//! let config = ServerConfig {
+//!     listen_addr: "127.0.0.1:0".to_string(),
+//!     ..ServerConfig::default()
+//! };
+//! let server = PgStreamServer::new(MemoryStorage::new(), config).spawn().await?;
+//! let addr = server.addr();
+//! println!("embedded broker listening on {addr}");
+//!
+//! // Connect a client to `addr`, run assertions, then shut down cleanly:
+//! server.shutdown().await?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Standalone CLI Usage
+//!
+//! ```text
+//! pgstream-server \
+//!   --database-url postgres://pgstream:pgstream@localhost:5432/pgstream \
+//!   --listen 0.0.0.0:9092 \
+//!   --db-max-connections 20 \
+//!   --auto-migrate true \
+//!   --max-wait-timeout-ms 30000 \
+//!   --retention-interval-secs 30
+//! ```
+//!
+//! All flags can also be supplied via environment variables: `DATABASE_URL`,
+//! `PGSTREAM_LISTEN`, `PGSTREAM_DB_MAX_CONNECTIONS`, `PGSTREAM_AUTO_MIGRATE`,
+//! `PGSTREAM_MAX_WAIT_MS`, and `PGSTREAM_RETENTION_INTERVAL_SECS`.
+
 pub mod error;
 pub mod handler;
 pub mod notify;

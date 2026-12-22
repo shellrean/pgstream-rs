@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pgstream}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pgstream}
+      POSTGRES_DB: ${POSTGRES_DB:-pgstream}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgstream_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pgstream} -d ${POSTGRES_DB:-pgstream}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  pgstream-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-pgstream}:${POSTGRES_PASSWORD:-pgstream}@postgres:5432/${POSTGRES_DB:-pgstream}
+      PGSTREAM_LISTEN: 0.0.0.0:9092
+      PGSTREAM_AUTO_MIGRATE: "true"
+      PGSTREAM_DB_MAX_CONNECTIONS: ${PGSTREAM_DB_MAX_CONNECTIONS:-20}
+      PGSTREAM_MAX_WAIT_MS: ${PGSTREAM_MAX_WAIT_MS:-30000}
+      PGSTREAM_RETENTION_INTERVAL_SECS: ${PGSTREAM_RETENTION_INTERVAL_SECS:-30}
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      - "${PGSTREAM_PORT:-9092}:9092"
+    restart: unless-stopped
+
+volumes:
+  pgstream_data:

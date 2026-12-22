@@ -1,3 +1,111 @@
+//! Binary wire protocol, framing codec, and shared domain types for `pgstream`.
+//!
+//! `pgstream-protocol` defines the versioned TCP protocol spoken between
+//! `pgstream-server` brokers and client libraries. It is intentionally minimal,
+//! self-contained, and uses [`bytes::Bytes`] for zero-copy payload and key
+//! slicing during decoding.
+//!
+//! # Wire Frame Layout (v1)
+//!
+//! Every request and response travels as a big-endian length-prefixed frame with
+//! a fixed 12-byte [`FrameHeader`] ([`FRAME_HEADER_LEN`]):
+//!
+//! ```text
+//!  0      1      2      3      4      5      6      7      8      9     10     11
+//! +------+------+------+------+------+------+------+------+------+------+------+------+
+//! | 'P'  | 'G'  | ver  |  op  |      correlation_id       |         body_len          |
+//! +------+------+------+------+------+------+------+------+------+------+------+------+
+//! |                               body (body_len bytes)                               |
+//! +-----------------------------------------------------------------------------------+
+//! ```
+//!
+//! - **magic** (`2` bytes): ASCII `"PG"` ([`PROTOCOL_MAGIC`]).
+//! - **ver** (`1` byte): Protocol version, currently `1` ([`PROTOCOL_VERSION`]).
+//! - **op** (`1` byte): [`OpCode`] identifying the request (`0x01..=0x0A`) or
+//!   response (`0x80..=0x89`).
+//! - **correlation_id** (`4` bytes, `u32`): Client-assigned ID echoed verbatim
+//!   in the matching [`ResponseFrame`] to support full-duplex pipelining.
+//! - **body_len** (`4` bytes, `u32`): Byte length of the following body, bounded
+//!   by `max_frame_size` (default [`DEFAULT_MAX_FRAME_SIZE`], 16 MiB).
+//!
+//! # OpCodes
+//!
+//! | Direction | OpCode | Name |
+//! |-----------|--------|------|
+//! | Request | `0x01` | [`OpCode::Ping`] |
+//! | Request | `0x02` | [`OpCode::CreateTopic`] |
+//! | Request | `0x03` | [`OpCode::DeleteTopic`] |
+//! | Request | `0x04` | [`OpCode::ListTopics`] |
+//! | Request | `0x05` | [`OpCode::TopicMetadata`] |
+//! | Request | `0x06` | [`OpCode::Publish`] |
+//! | Request | `0x07` | [`OpCode::Fetch`] |
+//! | Request | `0x08` | [`OpCode::CommitOffset`] |
+//! | Request | `0x09` | [`OpCode::GetOffset`] |
+//! | Request | `0x0A` | [`OpCode::ResetOffset`] |
+//! | Response | `0x80` | [`OpCode::Error`] (carries [`ServerErrorCode`]) |
+//! | Response | `0x81` | [`OpCode::Pong`] |
+//! | Response | `0x82` | [`OpCode::TopicCreated`] |
+//! | Response | `0x83` | [`OpCode::TopicDeleted`] |
+//! | Response | `0x84` | [`OpCode::TopicList`] |
+//! | Response | `0x85` | [`OpCode::TopicMetadataResp`] |
+//! | Response | `0x86` | [`OpCode::Published`] |
+//! | Response | `0x87` | [`OpCode::Fetched`] |
+//! | Response | `0x88` | [`OpCode::OffsetCommitted`] |
+//! | Response | `0x89` | [`OpCode::OffsetFetched`] |
+//!
+//! # Safety & Framing Hardening
+//!
+//! - **Zero-copy slicing**: Decoded keys and payloads in [`PublishMessage`] and
+//!   [`Record`] are zero-copy [`bytes::Bytes`] slices carved from the received
+//!   frame buffer.
+//! - **Bounded allocation**: [`read_request_frame`] and [`read_response_frame`]
+//!   validate opcode direction before reading the body and grow read buffers
+//!   incrementally rather than pre-allocating `body_len` up front.
+//! - **Checked lengths & counts**: Encoders use checked `u32::try_from` conversions,
+//!   decoders validate collection counts against remaining bytes before allocating,
+//!   and trailing bytes are rejected with [`ProtocolError::TrailingBytes`].
+//! - **Domain limits**: Topic and consumer group names are checked with
+//!   [`validate_identifier`] (up to [`MAX_IDENTIFIER_LEN`] bytes), and topic
+//!   retention durations are bounded by [`MAX_RETENTION_MS`].
+//!
+//! # Example: Encoding and Decoding a Request Frame
+//!
+//! ```rust
+//! use pgstream_protocol::{
+//!     DEFAULT_MAX_FRAME_SIZE, FRAME_HEADER_LEN, FrameHeader, PublishMessage, Request,
+//!     RequestFrame, encode_request_frame, validate_identifier,
+//! };
+//!
+//! // Validate topic identifier before publishing.
+//! validate_identifier("orders.v1")?;
+//!
+//! let frame = RequestFrame {
+//!     correlation_id: 7,
+//!     request: Request::Publish {
+//!         topic: "orders.v1".to_string(),
+//!         auto_create_topic: true,
+//!         messages: vec![
+//!             PublishMessage::new(br#"{"order_id":42}"#.as_slice())
+//!                 .with_key("order-42")
+//!                 .with_header("content-type", "application/json"),
+//!         ],
+//!     },
+//! };
+//!
+//! // Encode into a 12-byte big-endian header + binary body.
+//! let wire = encode_request_frame(&frame, DEFAULT_MAX_FRAME_SIZE)?;
+//! assert!(wire.len() > FRAME_HEADER_LEN);
+//!
+//! // Decode the header and body back into a Request.
+//! let header_bytes: [u8; FRAME_HEADER_LEN] = wire[..FRAME_HEADER_LEN].try_into().unwrap();
+//! let header = FrameHeader::decode(&header_bytes)?;
+//! assert_eq!(header.correlation_id, 7);
+//!
+//! let decoded = Request::decode_body(header.opcode, wire.slice(FRAME_HEADER_LEN..))?;
+//! assert_eq!(decoded, frame.request);
+//! # Ok::<(), pgstream_protocol::ProtocolError>(())
+//! ```
+
 pub mod codec;
 pub mod error;
 pub mod frame;

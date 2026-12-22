@@ -1,3 +1,113 @@
+//! Procedural macros for [`pgstream`](https://github.com/shellrean/pgstream-rs).
+//!
+//! This crate provides the [`#[listen(...)]`](listen) attribute macro — inspired by Spring Boot's
+//! `@KafkaListener` — which turns a plain `async fn` into a declarative message listener
+//! registered with `pgstream_client::PgStreamApp`.
+//!
+//! > **Note:** Most applications should depend on `pgstream-client` rather than importing
+//! > `pgstream-macros` directly. `pgstream-client` re-exports `#[listen]` at the crate root
+//! > (`pgstream_client::listen`) and inside `pgstream_client::prelude::*`.
+//!
+//! # Option Reference
+//!
+//! The topic may be supplied either as the first positional string literal
+//! (`#[listen("orders", ...)]`) or as a named option (`#[listen(topic = "orders", ...)]`).
+//! All other options are optional:
+//!
+//! | Option | Type | Default | Description |
+//! | --- | --- | --- | --- |
+//! | `topic` | `&str` | *(required)* | Topic to consume from (first positional string or `topic = "..."`; must be non-empty). |
+//! | `group` | `&str` | function name | Consumer group ID (must be non-empty). |
+//! | `auto_create` | `bool` | `true` | Auto-create the topic if it does not exist yet. |
+//! | `offset_reset` | `"earliest" \| "latest"` | `"earliest"` | Where to start when the group has no committed offset. |
+//! | `max_batch_size` | `u32` | `100` | Maximum records fetched per poll (must be `> 0`). |
+//! | `wait_timeout_ms` | `u32` | `5000` | Long-poll wait timeout in milliseconds (`0` disables long-polling). |
+//! | `max_retries` | `u32` | `3` | Retry attempts on handler error before routing to DLQ or halting. |
+//! | `retry_backoff_ms` | `u64` | `250` | Initial exponential retry backoff in milliseconds. |
+//! | `dlq` | `&str` | `None` | Dead-letter queue topic for permanently failed records (must be non-empty). |
+//! | `retention_ms` | `i64` | `None` | Retention period in milliseconds for auto-created topics (must be `> 0`). |
+//! | `concurrency` | `usize` | `1` | Maximum records processed concurrently per batch (must be `> 0`). |
+//!
+//! # Examples
+//!
+//! ## Minimal listener
+//!
+//! Uses `"log_event"` as the consumer group name, auto-creates `"events"`, starts from
+//! `"earliest"`, and accepts either `()` or `Result<(), E>` as the return type:
+//!
+//! ```rust,ignore
+//! use pgstream_client::prelude::*;
+//!
+//! #[listen("events")]
+//! async fn log_event(Text(body): Text) {
+//!     println!("received: {body}");
+//! }
+//! ```
+//!
+//! ## Full options with extractors
+//!
+//! Parameters are extracted from each record via `FromRecord` (`Json<T>`, `Text`, `RawBytes`,
+//! `Record`, `MessageContext`, `State<T>`, `Producer`, `PgStreamClient`):
+//!
+//! ```rust,ignore
+//! use std::sync::Arc;
+//! use pgstream_client::prelude::*;
+//!
+//! #[listen(
+//!     "orders",
+//!     group = "billing",
+//!     auto_create = true,
+//!     offset_reset = "earliest",
+//!     max_batch_size = 50,
+//!     wait_timeout_ms = 2_000,
+//!     max_retries = 5,
+//!     retry_backoff_ms = 250,
+//!     dlq = "orders.dlq",
+//!     retention_ms = 604_800_000,
+//!     concurrency = 4,
+//! )]
+//! async fn handle_order(
+//!     Json(order): Json<OrderCreated>,
+//!     State(db): State<Arc<Db>>,
+//!     ctx: MessageContext,
+//!     producer: Producer,
+//! ) -> ListenerResult {
+//!     db.save_order(&order, ctx.offset).await?;
+//!     producer.send_json("invoices", &order).await?;
+//!     Ok(())
+//! }
+//!
+//! // Register on PgStreamApp by passing the unit struct generated for `handle_order`:
+//! // PgStreamApp::connect("127.0.0.1:9092")
+//! //     .await?
+//! //     .with_state(db)
+//! //     .listener(handle_order)
+//! //     .run_until_ctrl_c()
+//! //     .await?;
+//! ```
+//!
+//! ## Direct unit testing with `::call(...)`
+//!
+//! `#[listen(...)]` preserves the original function body as an associated `async fn call(...)`
+//! with the same visibility and parameter patterns, so handlers can be unit-tested without a
+//! running broker:
+//!
+//! ```rust,ignore
+//! # use std::sync::Arc;
+//! # use pgstream_client::prelude::*;
+//! #[tokio::test]
+//! async fn processes_order_without_broker() {
+//!     let db = Arc::new(Db::in_memory());
+//!     let order = OrderCreated { id: 42 };
+//!
+//!     handle_order::call(Json(order), State(db.clone()), ctx, producer)
+//!         .await
+//!         .unwrap();
+//!
+//!     assert!(db.contains(42));
+//! }
+//! ```
+
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{format_ident, quote};

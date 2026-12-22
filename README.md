@@ -1,5 +1,10 @@
 # pgstream
 
+[![CI](https://github.com/shellrean/pgstream-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/shellrean/pgstream-rs/actions/workflows/ci.yml)
+[![mdBook Guide](https://img.shields.io/badge/guide-mdBook-blue)](https://shellrean.github.io/pgstream-rs/)
+[![docs.rs](https://docs.rs/pgstream-client/badge.svg)](https://docs.rs/pgstream-client)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+
 **Build your own Kafka on top of PostgreSQL — with a single lightweight Rust broker, a fast binary TCP protocol, and Spring Boot-style `#[listen(...)]` ergonomics.**
 
 > Most teams don't need to operate a Kafka cluster. If you already run PostgreSQL, `pgstream` gives you Kafka-style append-only logs, 0-based per-topic offsets, consumer groups, replay/seek, retention policies, near-instant long-polling via `LISTEN/NOTIFY`, and declarative `@KafkaListener`-style Rust handlers — with zero ZooKeeper, zero KRaft, and zero extra infrastructure.
@@ -29,6 +34,16 @@
 ## Quick Start
 
 ### 1. Start PostgreSQL & `pgstream-server`
+
+**Option A — Docker Compose (1 command):**
+
+```bash
+docker compose up -d
+```
+
+This starts `postgres:16-alpine` (port `5432`) and `pgstream-server` (port `9092`) with healthchecks and automatic schema migration.
+
+**Option B — Run locally with Cargo:**
 
 ```bash
 export DATABASE_URL="postgres://postgres:postgres@localhost:5432/postgres"
@@ -160,6 +175,17 @@ cargo run -p pgstream-client --example spring_style
 cargo run -p pgstream-client --example pubsub
 ```
 
+## Documentation
+
+- **mdBook User Guide**: [https://shellrean.github.io/pgstream-rs/](https://shellrean.github.io/pgstream-rs/) (or preview locally with `mdbook serve book`)
+- **API Reference (`docs.rs`)**:
+  - [`pgstream-client`](https://docs.rs/pgstream-client)
+  - [`pgstream-macros`](https://docs.rs/pgstream-macros)
+  - [`pgstream-server`](https://docs.rs/pgstream-server)
+  - [`pgstream-protocol`](https://docs.rs/pgstream-protocol)
+- **Local Rustdoc**: `cargo doc --workspace --no-deps --open`
+- **Architecture Deep Dive**: [ARCHITECTURE.md](ARCHITECTURE.md)
+
 ## Server CLI & Environment Variables
 
 | Flag | Environment Variable | Default | Description |
@@ -203,10 +229,6 @@ cargo publish -p pgstream-macros
 cargo publish -p pgstream-server
 cargo publish -p pgstream-client
 ```
-
-## Architecture
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the workspace layout, PostgreSQL schema design, wire protocol specification, client resilience & `PgStreamApp` execution model, and tradeoffs vs Kafka.
 
 ## Contributing
 
