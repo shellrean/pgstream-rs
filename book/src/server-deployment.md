@@ -17,21 +17,30 @@ Logging level is controlled via `RUST_LOG` (default `info`, e.g. `RUST_LOG=pgstr
 
 On `SIGINT` (Ctrl-C) or `SIGTERM`, `pgstream-server` stops accepting new TCP connections, wakes active long-polling `Fetch` requests cleanly, drains in-flight requests on existing connections, and exits cleanly.
 
-## Docker & Docker Compose
+## Docker, Cargo & Prebuilt Binaries
 
-Build and run with the repository's multi-stage `Dockerfile` and `docker-compose.yml`:
+**Prebuilt multi-arch Docker image (GHCR — `linux/amd64`, `linux/arm64`):**
+
+```bash
+docker run --rm -p 9092:9092 \
+  -e DATABASE_URL="postgres://postgres:postgres@host.docker.internal:5432/postgres" \
+  ghcr.io/shellrean/pgstream-server:latest
+```
+
+**Install CLI from crates.io:**
+
+```bash
+cargo install pgstream-server
+DATABASE_URL="postgres://postgres:postgres@localhost:5432/postgres" \
+  pgstream-server --listen 0.0.0.0:9092
+```
+
+**Prebuilt binaries:** Download `.tar.gz` archives + `.sha256` checksums for Linux (`x86_64`, `aarch64`) and macOS (`arm64`, `x86_64`) from [GitHub Releases](https://github.com/shellrean/pgstream-rs/releases).
+
+**Build locally with Docker Compose:**
 
 ```bash
 docker compose up -d
-```
-
-Or run the container against an external PostgreSQL instance:
-
-```bash
-docker build -t pgstream-server .
-docker run --rm -p 9092:9092 \
-  -e DATABASE_URL="postgres://postgres:postgres@host.docker.internal:5432/postgres" \
-  pgstream-server
 ```
 
 ## Embedding `PgStreamServer` in Rust

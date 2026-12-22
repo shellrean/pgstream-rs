@@ -35,20 +35,29 @@
 
 ### 1. Start PostgreSQL & `pgstream-server`
 
-**Option A — Docker Compose (1 command):**
+**Option A — Prebuilt Docker Image (GHCR, no Rust toolchain required):**
+
+```bash
+docker run --rm -p 9092:9092 \
+  -e DATABASE_URL="postgres://postgres:postgres@host.docker.internal:5432/postgres" \
+  ghcr.io/shellrean/pgstream-server:latest
+```
+
+**Option B — Install CLI from crates.io:**
+
+```bash
+cargo install pgstream-server
+DATABASE_URL="postgres://postgres:postgres@localhost:5432/postgres" \
+  pgstream-server --listen 127.0.0.1:9092
+```
+
+**Option C — Docker Compose (from this repo, starts Postgres + broker in 1 command):**
 
 ```bash
 docker compose up -d
 ```
 
-This starts `postgres:16-alpine` (port `5432`) and `pgstream-server` (port `9092`) with healthchecks and automatic schema migration.
-
-**Option B — Run locally with Cargo:**
-
-```bash
-export DATABASE_URL="postgres://postgres:postgres@localhost:5432/postgres"
-cargo run -p pgstream-server -- --listen 127.0.0.1:9092
-```
+Prebuilt Linux/macOS binaries are also attached to every [GitHub Release](https://github.com/shellrean/pgstream-rs/releases).
 
 By default, `pgstream-server` runs embedded SQL migrations automatically on startup (`--auto-migrate=true`) and starts listening on PostgreSQL channel `pgstream_events`.
 
