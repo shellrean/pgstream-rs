@@ -87,6 +87,22 @@ Because `pgstream-server` stores **no local disk state**, you can run multiple r
 - **Autovacuum**: For high-churn topics with short retention, ensure PostgreSQL `autovacuum` runs promptly on `pgstream_messages` (e.g. lowering `autovacuum_vacuum_scale_factor` on `pgstream_messages`).
 - **Connection pool**: Remember each `pgstream-server` replica uses up to `--db-max-connections` pooled connections plus 1 dedicated connection for `LISTEN pgstream_events`.
 
+## Benchmarks
+
+Measured with `--release` (`rustc 1.100.1`) on Apple M5 against local **PostgreSQL 18.3** (256-byte payloads, default durability, real TCP):
+
+| Scenario | Throughput (msg/s) | p50 (ms) | p99 (ms) |
+| --- | ---: | ---: | ---: |
+| Single publish (1 topic, 1 producer) | 1,941.1 | 0.48 | 1.04 |
+| Concurrent publish (1 topic, 8 producers) | 2,657.2 | 2.34 | 9.44 |
+| Concurrent publish (4 topics, 8 producers) | 6,467.1 | 1.02 | 2.61 |
+| Batched publish (`batch=100`) | 60,160.0 | 1.56 | 3.16 |
+| Batched publish (`batch=500`) | 80,380.6 | 5.66 | 8.11 |
+| E2E Publish -> Long-Poll Wakeup (`LISTEN/NOTIFY`) | 482.4 | 1.81 | 7.49 |
+| Consumer catch-up read (10k msgs, `batch=500`) | 288,932.1 | 1.60 | 2.35 |
+
+For high-throughput cloud PostgreSQL deployments (RDS, Aurora, Cloud SQL) where broker-to-DB RTT dominates single-message calls, prefer `publish_batch` and separate independent streams into distinct topics. See [`BENCHMARKS.md`](https://github.com/shellrean/pgstream-rs/blob/main/BENCHMARKS.md) for full PostgreSQL vs `MemoryStorage` baseline tables, caveats, and reproduction commands.
+
 ## Security & Network Scope (v0.1.0)
 
 In `v0.1.0`, the `pgstream` binary TCP transport does **not** include built-in TLS termination or client authentication tokens.
